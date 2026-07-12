@@ -26,6 +26,19 @@ export const resizeSettingsSchema = z.object({
   background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 });
 
+export const cropSettingsSchema = z.object({
+  enabled: z.boolean(), x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+  width: z.number().gt(0).max(1), height: z.number().gt(0).max(1),
+  aspect: z.enum(["free", "original", "16:9", "9:16", "1:1", "custom"]),
+  customAspect: z.number().positive().max(100),
+}).refine((crop) => crop.x + crop.width <= 1.000001 && crop.y + crop.height <= 1.000001, { message: "Crop area must stay inside the image." });
+
+export const maskSettingsSchema = z.object({
+  shape: z.enum(["rectangle", "square", "circle", "rounded"]),
+  cornerRadius: z.number().min(0).max(500),
+  background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+});
+
 export const outputSettingsSchema = z.object({
   baseName: z.string().trim().min(1, "Enter a filename."),
   startNumber: z.number().int().min(0).max(9999),

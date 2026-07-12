@@ -4,7 +4,7 @@ Frameforge is a private, browser-based visual production workspace for creator i
 
 ## Implemented product areas
 
-- V1–2: image upload, paste/drop, vertical/horizontal/grid splitting, previews, naming, gap/overlap, PNG/JPEG/WebP, separate or ZIP download
+- V1–2: image upload, paste/drop, vertical/horizontal/grid splitting, unequal draggable dividers, non-destructive crop, rectangle/square/circle/rounded masks, undo/redo, previews, naming, gap/overlap, PNG/JPEG/WebP, separate or ZIP download
 - V3: resize-before-split and a standalone resize tool with YouTube/social presets and fit/fill/stretch modes
 - V4: local batch queue, reorder/skip, progress/cancellation, consistent naming, ZIP export
 - V5: IndexedDB projects, scenes, image metadata, equal timings, local autosave, validated JSON import, and JSON/CSV/TXT/PDF export

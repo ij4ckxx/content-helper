@@ -1,10 +1,12 @@
-import type { OutputFormat, ResizeSettings, SplitSettings } from "@/types/image";
+import type { CropSettings, MaskSettings, OutputFormat, ResizeSettings, SplitSettings } from "@/types/image";
 
 export type WorkerProcessRequest = {
   id: string;
   file: File;
   split: SplitSettings;
   resize: ResizeSettings;
+  crop: CropSettings;
+  mask: MaskSettings;
   format: OutputFormat;
   quality: number;
 };

@@ -1,6 +1,8 @@
 export type SplitMode = "vertical" | "horizontal" | "grid";
 export type OutputFormat = "image/png" | "image/jpeg" | "image/webp";
 export type ResizeMode = "fit" | "fill" | "stretch";
+export type CropAspect = "free" | "original" | "16:9" | "9:16" | "1:1" | "custom";
+export type OutputShape = "rectangle" | "square" | "circle" | "rounded";
 
 export type SplitSettings = {
   mode: SplitMode;
@@ -18,6 +20,22 @@ export type ResizeSettings = {
   width: number;
   height: number;
   mode: ResizeMode;
+  background: string;
+};
+
+export type CropSettings = {
+  enabled: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  aspect: CropAspect;
+  customAspect: number;
+};
+
+export type MaskSettings = {
+  shape: OutputShape;
+  cornerRadius: number;
   background: string;
 };
 

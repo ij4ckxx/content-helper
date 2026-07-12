@@ -1,5 +1,7 @@
 import { calculateSlices } from "@/lib/canvas/calculate-slices";
-import type { OutputFormat, ProcessedImage, ResizeSettings, SplitSettings } from "@/types/image";
+import { calculateCropRect } from "@/lib/canvas/crop-image";
+import { calculateMaskGeometry, clipOutputMask } from "@/lib/canvas/image-masks";
+import type { CropSettings, MaskSettings, OutputFormat, ProcessedImage, ResizeSettings, SplitSettings } from "@/types/image";
 import { uid } from "@/lib/utils";
 
 export function sanitizeFilename(value: string) {
@@ -44,24 +46,38 @@ export async function processImage(options: {
   startNumber: number;
   format: OutputFormat;
   quality: number;
+  crop?: CropSettings;
+  mask?: MaskSettings;
 }) {
   const bitmap = await createImageBitmap(options.file, { imageOrientation: "from-image" });
   try {
-    const source = options.resize.enabled ? drawResized(bitmap, bitmap.width, bitmap.height, options.resize) : bitmap;
-    const width = options.resize.enabled ? options.resize.width : bitmap.width;
-    const height = options.resize.enabled ? options.resize.height : bitmap.height;
+    const crop = options.crop ?? { enabled: false, x: 0, y: 0, width: 1, height: 1, aspect: "free", customAspect: 1 };
+    const mask = options.mask ?? { shape: "rectangle", cornerRadius: 0, background: "#ffffff" };
+    const cropRect = calculateCropRect(bitmap.width, bitmap.height, crop);
+    let source: CanvasImageSource = bitmap; let sourceWidth = bitmap.width; let sourceHeight = bitmap.height;
+    if (crop.enabled) {
+      const cropped = document.createElement("canvas"); cropped.width = cropRect.width; cropped.height = cropRect.height;
+      const cropContext = cropped.getContext("2d"); if (!cropContext) throw new Error("Canvas is unavailable in this browser.");
+      cropContext.drawImage(bitmap, cropRect.x, cropRect.y, cropRect.width, cropRect.height, 0, 0, cropRect.width, cropRect.height);
+      source = cropped; sourceWidth = cropped.width; sourceHeight = cropped.height;
+    }
+    if (options.resize.enabled) { source = drawResized(source, sourceWidth, sourceHeight, options.resize); sourceWidth = options.resize.width; sourceHeight = options.resize.height; }
+    const width = sourceWidth; const height = sourceHeight;
     const rects = calculateSlices(width, height, options.split);
     const outputs: ProcessedImage[] = [];
     for (let index = 0; index < rects.length; index += 1) {
       const rect = rects[index];
+      const geometry = calculateMaskGeometry(rect.width, rect.height, mask.shape);
       const canvas = document.createElement("canvas");
-      canvas.width = rect.width;
-      canvas.height = rect.height;
+      canvas.width = geometry.width;
+      canvas.height = geometry.height;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas is unavailable in this browser.");
-      context.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
+      if (options.format === "image/jpeg" && (mask.shape === "circle" || mask.shape === "rounded")) { context.fillStyle = mask.background; context.fillRect(0, 0, canvas.width, canvas.height); }
+      context.save(); clipOutputMask(context, mask.shape, canvas.width, canvas.height, mask.cornerRadius);
+      context.drawImage(source, rect.x + geometry.sourceX, rect.y + geometry.sourceY, geometry.sourceWidth, geometry.sourceHeight, 0, 0, canvas.width, canvas.height); context.restore();
       const blob = await canvasToBlob(canvas, options.format, options.quality);
-      outputs.push({ id: uid("output"), blob, url: URL.createObjectURL(blob), filename: makeFilename(options.baseName, options.startNumber + index, options.format), width: rect.width, height: rect.height, selected: true });
+      outputs.push({ id: uid("output"), blob, url: URL.createObjectURL(blob), filename: makeFilename(options.baseName, options.startNumber + index, options.format), width: canvas.width, height: canvas.height, selected: true });
     }
     return outputs;
   } finally {

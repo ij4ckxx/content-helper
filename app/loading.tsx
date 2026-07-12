@@ -1,0 +1,1 @@
+export default function Loading() { return <main className="mx-auto max-w-[1500px] p-6"><div className="h-8 w-48 animate-pulse rounded-lg bg-panel" /><div className="mt-6 h-80 animate-pulse rounded-2xl bg-panel" /></main>; }

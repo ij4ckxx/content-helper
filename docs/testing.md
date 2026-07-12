@@ -1,0 +1,5 @@
+# Testing
+
+Vitest covers pixel distribution, unusual source dimensions, gaps, filename sanitization and numeric-base numbering, scene timing endpoints, and project import validation. Playwright is configured for desktop Chromium and a 390px-class mobile viewport.
+
+Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build` before release. End-to-end tests start the local Next.js development server automatically.

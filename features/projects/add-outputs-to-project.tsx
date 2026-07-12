@@ -1,0 +1,20 @@
+"use client";
+
+import * as Dialog from "@radix-ui/react-dialog";
+import { FolderInput, LoaderCircle, X } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, Select } from "@/components/ui/field";
+import { listProjects, saveProject, saveProjectImage } from "@/lib/storage/projects";
+import { uid } from "@/lib/utils";
+import type { Project } from "@/types/project";
+
+type ProjectOutput = { blob: Blob; filename: string };
+
+export function AddOutputsToProject({ outputs, onComplete }: { outputs: readonly ProjectOutput[]; onComplete?: (message: string) => void }) {
+  const [open,setOpen]=useState(false); const [projects,setProjects]=useState<Project[]>([]); const [projectId,setProjectId]=useState(""); const [sceneId,setSceneId]=useState(""); const [busy,setBusy]=useState(false); const [error,setError]=useState<string|null>(null);
+  const project=projects.find(item=>item.id===projectId); const scenes=project?.scenes??[];
+  async function opened(next:boolean){setOpen(next);setError(null);if(!next)return;try{const items=await listProjects();setProjects(items);setProjectId(items[0]?.id??"");setSceneId(items[0]?.scenes[0]?.id??"");}catch{setError("Local projects could not be loaded.");}}
+  async function add(){if(!project||!sceneId||!outputs.length)return;setBusy(true);setError(null);try{const images=outputs.map(output=>({id:uid("image"),filename:output.filename,duration:null}));await Promise.all(images.map((image,index)=>saveProjectImage(project.id,image.id,outputs[index].blob)));const updated={...project,updatedAt:new Date().toISOString(),scenes:project.scenes.map(scene=>scene.id===sceneId?{...scene,images:[...scene.images,...images]}:scene)};await saveProject(updated);setOpen(false);onComplete?.(`${images.length} output${images.length===1?"":"s"} added to ${updated.name}.`);}catch{setError("The outputs could not be added. Check available browser storage.");}finally{setBusy(false);}}
+  return <Dialog.Root open={open} onOpenChange={(next)=>void opened(next)}><Dialog.Trigger asChild><Button variant="secondary" className="w-full" disabled={!outputs.length}><FolderInput size={16}/> Add selected to project</Button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm"/><Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-panel p-5 shadow-2xl"><div className="flex items-start justify-between"><div><Dialog.Title className="text-xl font-bold">Add outputs to a scene</Dialog.Title><Dialog.Description className="mt-1 text-sm text-muted">Copies {outputs.length} processed file{outputs.length===1?"":"s"} into local project storage.</Dialog.Description></div><Dialog.Close className="grid size-9 place-items-center rounded-lg text-muted hover:bg-background" aria-label="Close"><X size={17}/></Dialog.Close></div>{!projects.length&&!error?<p className="mt-6 rounded-xl border border-dashed border-line p-5 text-center text-sm text-muted">Create a project and scene first.</p>:<div className="mt-6 space-y-4"><Field label="Project"><Select value={projectId} onChange={(event)=>{const id=event.target.value;setProjectId(id);setSceneId(projects.find(item=>item.id===id)?.scenes[0]?.id??"");}}>{projects.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field><Field label="Scene"><Select value={sceneId} onChange={(event)=>setSceneId(event.target.value)}><option value="">Select a scene</option>{scenes.map(scene=><option key={scene.id} value={scene.id}>{scene.title}</option>)}</Select></Field>{error&&<p role="alert" className="rounded-xl bg-red-500/10 p-3 text-sm text-red-500">{error}</p>}<Button className="w-full" disabled={!project||!sceneId||busy} onClick={()=>void add()}>{busy?<LoaderCircle size={16} className="animate-spin"/>:<FolderInput size={16}/>} {busy?"Adding…":`Add ${outputs.length} outputs`}</Button></div>}</Dialog.Content></Dialog.Portal></Dialog.Root>;
+}

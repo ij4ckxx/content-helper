@@ -11,3 +11,7 @@ Unequal split positions are stored as normalized divider percentages. During exp
 Manual crops are stored as normalized source coordinates and converted to clamped integer pixels only during full-resolution processing. Cropping is non-destructive and happens before optional resize and splitting. Ratio presets center the largest crop that fits the source.
 
 Shape masks run after each slice is calculated. Square and circle outputs use a centered square source region; rounded rectangles retain the slice dimensions. Circle and rounded output edges remain transparent for PNG/WebP. JPEG output fills transparent mask areas with the configured background before encoding.
+
+Resize ordering is explicit. “Resize source, then split” creates the target canvas once and divides it. “Split first, resize each output” calculates source slices first and gives every piece the complete target dimensions. Fit/fill rendering supports nine-point focal alignment, inner padding, transparent or solid backgrounds, and a blurred-source background with an optional dark overlay. Safe-area guides exist only in the React preview layer and never reach either export renderer.
+
+Output rectangles can be numbered row-major, column-major, right-to-left by row, bottom-up, or fully reversed. Filename generation applies a validated separator and optional zero padding after ordering, so preview labels and exported names use the same sequence.

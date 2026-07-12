@@ -24,6 +24,12 @@ export const resizeSettingsSchema = z.object({
   height: z.number().int().min(1).max(LIMITS.maxHeight),
   mode: z.enum(["fit", "fill", "stretch"]),
   background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  order: z.enum(["before-split", "after-split"]),
+  positionX: z.number().min(0).max(1), positionY: z.number().min(0).max(1),
+  padding: z.number().int().min(0).max(1000),
+  backgroundMode: z.enum(["transparent", "solid", "blurred"]),
+  blur: z.number().min(0).max(100), darken: z.number().min(0).max(1),
+  showSafeArea: z.boolean(), safeArea: z.enum(["thumbnail", "shorts", "banner", "title", "center"]),
 });
 
 export const cropSettingsSchema = z.object({
@@ -44,6 +50,8 @@ export const outputSettingsSchema = z.object({
   startNumber: z.number().int().min(0).max(9999),
   format: z.enum(["image/png", "image/jpeg", "image/webp"]),
   quality: z.number().min(0.1).max(1),
+  separator: z.string().max(12), numberPadding: z.number().int().min(0).max(8),
+  reverse: z.boolean(), gridOrder: z.enum(["row-major", "column-major", "row-reverse", "bottom-up"]),
 });
 
 export function validateImageFile(file: File) {

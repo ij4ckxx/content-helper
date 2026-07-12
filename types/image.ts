@@ -9,6 +9,8 @@ export type SplitSettings = {
   columns: number;
   gap: number;
   overlap: number;
+  verticalDividers: number[];
+  horizontalDividers: number[];
 };
 
 export type ResizeSettings = {

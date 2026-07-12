@@ -8,8 +8,14 @@ export const splitSettingsSchema = z.object({
   columns: z.number().int().min(1).max(LIMITS.maxGridColumns),
   gap: z.number().int().min(0).max(200),
   overlap: z.number().int().min(0).max(200),
+  verticalDividers: z.array(z.number().gt(0).lt(1)).max(LIMITS.maxGridColumns - 1),
+  horizontalDividers: z.array(z.number().gt(0).lt(1)).max(LIMITS.maxGridRows - 1),
 }).refine((value) => value.gap === 0 || value.overlap === 0, {
   message: "Gap and overlap cannot be used at the same time.",
+}).refine((value) => value.verticalDividers.every((item, index) => index === 0 || item > value.verticalDividers[index - 1]), {
+  message: "Vertical dividers must remain in order.",
+}).refine((value) => value.horizontalDividers.every((item, index) => index === 0 || item > value.horizontalDividers[index - 1]), {
+  message: "Horizontal dividers must remain in order.",
 });
 
 export const resizeSettingsSchema = z.object({

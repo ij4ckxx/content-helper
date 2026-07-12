@@ -6,13 +6,24 @@ function distribute(total: number, count: number) {
   return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
 }
 
+export function equalDividers(count: number) {
+  return Array.from({ length: Math.max(0, count - 1) }, (_, index) => (index + 1) / count);
+}
+
+function sizesFromDividers(total: number, count: number, dividers: readonly number[]) {
+  const valid = dividers.length === count - 1 && dividers.every((value, index) => value > 0 && value < 1 && (index === 0 || value > dividers[index - 1]));
+  if (!valid) return distribute(total, count);
+  const points = [0, ...dividers, 1].map((value) => Math.round(total * value));
+  return points.slice(1).map((point, index) => point - points[index]);
+}
+
 export function calculateSlices(width: number, height: number, settings: SplitSettings): SliceRect[] {
   const rows = settings.mode === "horizontal" ? settings.count : settings.mode === "grid" ? settings.rows : 1;
   const columns = settings.mode === "vertical" ? settings.count : settings.mode === "grid" ? settings.columns : 1;
   const gapX = settings.gap * Math.max(0, columns - 1);
   const gapY = settings.gap * Math.max(0, rows - 1);
-  const widths = distribute(Math.max(columns, width - gapX), columns);
-  const heights = distribute(Math.max(rows, height - gapY), rows);
+  const widths = sizesFromDividers(Math.max(columns, width - gapX), columns, settings.verticalDividers);
+  const heights = sizesFromDividers(Math.max(rows, height - gapY), rows, settings.horizontalDividers);
   const slices: SliceRect[] = [];
   let y = 0;
   for (let row = 0; row < rows; row += 1) {

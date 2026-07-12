@@ -1,16 +1,16 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- previews use ephemeral local blob URLs */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
-import { Check, Download, ImagePlus, LoaderCircle, Lock, RotateCcw, Scissors, Upload } from "lucide-react";
+import { Check, Download, ImagePlus, LoaderCircle, Lock, Redo2, RotateCcw, Scissors, Undo2, Upload } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { RESIZE_PRESETS } from "@/constants/image";
-import { calculateSlices } from "@/lib/canvas/calculate-slices";
-import { processImage } from "@/lib/image/processing";
+import { calculateSlices, equalDividers } from "@/lib/canvas/calculate-slices";
+import { processImageWithWorker } from "@/workers/worker-client";
 import { downloadBlob, formatBytes } from "@/lib/utils";
 import { outputSettingsSchema, resizeSettingsSchema, splitSettingsSchema, validateImageFile } from "@/schemas/image";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -27,7 +27,7 @@ export function ImageSplitterWorkspace() {
   const [dragging, setDragging] = useState(false);
   const [zipEnabled, setZipEnabled] = useState(false);
   const outputUrls = useRef(new Set<string>());
-  const { split, resize, baseName, startNumber, format, quality, setSplit, setResize, setOutput, reset } = useWorkspaceStore(useShallow((state) => state));
+  const { split, resize, baseName, startNumber, format, quality, history, future, setSplit, setResize, setOutput, undo, redo, reset } = useWorkspaceStore(useShallow((state) => state));
 
   useGSAP(() => { gsap.from("[data-panel]", { opacity: 0, y: 14, duration: .45, stagger: .06, ease: "power2.out" }); }, { scope: root });
   useEffect(() => () => { outputUrls.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
@@ -36,6 +36,16 @@ export function ImageSplitterWorkspace() {
     function paste(event: ClipboardEvent) { const item = [...event.clipboardData?.items ?? []].find((entry) => entry.type.startsWith("image/")); const pasted = item?.getAsFile(); if (pasted) void acceptFile(pasted); }
     window.addEventListener("paste", paste); return () => window.removeEventListener("paste", paste);
   });
+  useEffect(() => {
+    function shortcut(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches("input, textarea, select, [contenteditable=true]")) return;
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      if (event.shiftKey) redo(); else undo();
+    }
+    window.addEventListener("keydown", shortcut); return () => window.removeEventListener("keydown", shortcut);
+  }, [redo, undo]);
 
   async function acceptFile(next: File) {
     setError(null);
@@ -53,7 +63,7 @@ export function ImageSplitterWorkspace() {
     const settings = splitSettingsSchema.safeParse(split); const resizeResult = resizeSettingsSchema.safeParse(resize); const output = outputSettingsSchema.safeParse({ baseName, startNumber, format, quality });
     if (!settings.success || !resizeResult.success || !output.success) { setError(settings.error?.issues[0]?.message ?? resizeResult.error?.issues[0]?.message ?? output.error?.issues[0]?.message ?? "Review the settings."); return; }
     setBusy(true); setError(null);
-    try { const next = await processImage({ file, split, resize, baseName, startNumber, format, quality }); outputs.forEach((item) => { URL.revokeObjectURL(item.url); outputUrls.current.delete(item.url); }); next.forEach((item) => outputUrls.current.add(item.url)); setOutputs(next); }
+    try { const next = await processImageWithWorker({ file, split, resize, baseName, startNumber, format, quality }); outputs.forEach((item) => { URL.revokeObjectURL(item.url); outputUrls.current.delete(item.url); }); next.forEach((item) => outputUrls.current.add(item.url)); setOutputs(next); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Image processing failed."); }
     finally { setBusy(false); }
   }
@@ -66,6 +76,10 @@ export function ImageSplitterWorkspace() {
   const sliceRects = useMemo(() => preview ? calculateSlices(resize.enabled ? resize.width : preview.width, resize.enabled ? resize.height : preview.height, split) : [], [preview, resize, split]);
   const canvasRatio = preview ? (resize.enabled ? resize.width / resize.height : preview.width / preview.height) : 16 / 9;
   const outputCount = split.mode === "grid" ? split.rows * split.columns : split.count;
+  const verticalCount = split.mode === "vertical" ? split.count : split.mode === "grid" ? split.columns : 1;
+  const horizontalCount = split.mode === "horizontal" ? split.count : split.mode === "grid" ? split.rows : 1;
+  const verticalDividers = split.verticalDividers.length === verticalCount - 1 ? split.verticalDividers : equalDividers(verticalCount);
+  const horizontalDividers = split.horizontalDividers.length === horizontalCount - 1 ? split.horizontalDividers : equalDividers(horizontalCount);
 
   return <div ref={root} className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:py-8">
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-semibold text-coral">Image splitter</p><h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Cut one frame into perfect pieces.</h1><p className="mt-2 max-w-2xl text-muted">Pixel-accurate splits, resize presets, advanced spacing, and private browser-only processing.</p></div><div className="flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-muted"><Lock size={13} className="text-emerald-500" /> Nothing leaves your browser</div></div>
@@ -73,11 +87,12 @@ export function ImageSplitterWorkspace() {
       <aside data-panel className="space-y-5 rounded-2xl border border-line bg-panel p-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
         <section><p className="mb-3 text-xs font-bold uppercase tracking-[.16em] text-muted">1 · Split layout</p><div className="grid grid-cols-3 gap-1 rounded-xl bg-background p-1">{(["vertical","horizontal","grid"] as SplitMode[]).map((mode) => <button key={mode} type="button" onClick={() => setSplit({ mode })} className={`rounded-lg px-2 py-2 text-xs font-semibold capitalize ${split.mode === mode ? "bg-panel text-foreground shadow-sm" : "text-muted"}`}>{mode}</button>)}</div></section>
         {split.mode === "grid" ? <div className="grid grid-cols-2 gap-3"><Field label="Rows"><Input type="number" min={1} max={10} value={split.rows} onChange={(event) => setSplit({ rows: Number(event.target.value) })} /></Field><Field label="Columns"><Input type="number" min={1} max={10} value={split.columns} onChange={(event) => setSplit({ columns: Number(event.target.value) })} /></Field></div> : <Field label="Number of pieces" hint={`${outputCount} outputs`}><Input type="number" min={2} max={20} value={split.count} onChange={(event) => setSplit({ count: Number(event.target.value) })} /></Field>}
-        <details className="group rounded-xl border border-line p-3"><summary className="cursor-pointer list-none text-sm font-semibold">Advanced split controls <span className="float-right text-muted group-open:rotate-45">+</span></summary><div className="mt-4 grid grid-cols-2 gap-3"><Field label="Gap (px)"><Input type="number" min={0} max={200} value={split.gap} onChange={(event) => setSplit({ gap: Number(event.target.value), overlap: 0 })} /></Field><Field label="Overlap (px)"><Input type="number" min={0} max={200} value={split.overlap} onChange={(event) => setSplit({ overlap: Number(event.target.value), gap: 0 })} /></Field></div></details>
+        <details className="group rounded-xl border border-line p-3"><summary className="cursor-pointer list-none text-sm font-semibold">Advanced split controls <span className="float-right text-muted group-open:rotate-45">+</span></summary><div className="mt-4 grid grid-cols-2 gap-3"><Field label="Gap (px)"><Input type="number" min={0} max={200} value={split.gap} onChange={(event) => setSplit({ gap: Number(event.target.value), overlap: 0 })} /></Field><Field label="Overlap (px)"><Input type="number" min={0} max={200} value={split.overlap} onChange={(event) => setSplit({ overlap: Number(event.target.value), gap: 0 })} /></Field></div><p className="mt-3 text-xs leading-5 text-muted">Drag the coral divider lines on the preview, or focus one and use the arrow keys.</p><button type="button" className="mt-2 text-xs font-semibold text-coral hover:underline" onClick={() => setSplit({ verticalDividers: [], horizontalDividers: [] })}>Distribute equally</button></details>
+        <div className="flex gap-2"><Button variant="secondary" className="min-w-0 flex-1 px-2" disabled={!history.length} onClick={undo} title="Undo (Ctrl/Cmd + Z)"><Undo2 size={15} /> Undo</Button><Button variant="secondary" className="min-w-0 flex-1 px-2" disabled={!future.length} onClick={redo} title="Redo (Ctrl/Cmd + Shift + Z)"><Redo2 size={15} /> Redo</Button></div>
         <section className="border-t border-line pt-5"><label className="flex items-center justify-between gap-3 text-sm font-semibold"><span>Resize before splitting</span><input type="checkbox" className="size-4 accent-coral" checked={resize.enabled} onChange={(event) => setResize({ enabled: event.target.checked })} /></label>{resize.enabled && <div className="mt-4 space-y-3"><Field label="Preset"><Select value={`${resize.width}x${resize.height}`} onChange={(event) => { const [width,height] = event.target.value.split("x").map(Number); setResize({ width,height }); }}><option value={`${resize.width}x${resize.height}`}>Custom · {resize.width} × {resize.height}</option>{RESIZE_PRESETS.map((preset) => <option key={preset.id} value={`${preset.width}x${preset.height}`}>{preset.label} · {preset.width} × {preset.height}</option>)}</Select></Field><div className="grid grid-cols-2 gap-3"><Field label="Width"><Input type="number" value={resize.width} onChange={(event) => setResize({ width: Number(event.target.value) })} /></Field><Field label="Height"><Input type="number" value={resize.height} onChange={(event) => setResize({ height: Number(event.target.value) })} /></Field></div><Field label="Resize mode"><Select value={resize.mode} onChange={(event) => setResize({ mode: event.target.value as typeof resize.mode })}><option value="fit">Fit</option><option value="fill">Fill / crop</option><option value="stretch">Stretch</option></Select></Field></div>}</section>
       </aside>
       <main data-panel className="min-w-0 rounded-2xl border border-line bg-panel p-3 sm:p-4"><div className={`relative grid min-h-[390px] place-items-center overflow-hidden rounded-xl border ${dragging ? "border-coral bg-coral/5" : "border-line"} checkerboard`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); const next = event.dataTransfer.files[0]; if (next) void acceptFile(next); }}>
-        {!preview ? <button type="button" onClick={() => fileInput.current?.click()} className="m-6 grid max-w-md place-items-center rounded-2xl border border-dashed border-white/25 bg-black/35 px-8 py-14 text-center text-white backdrop-blur-sm"><span className="grid size-14 place-items-center rounded-2xl bg-coral"><ImagePlus /></span><strong className="mt-5 text-lg">Drop an image here</strong><span className="mt-2 text-sm text-white/65">or choose a PNG, JPEG, or WebP · paste also works</span></button> : <div className="relative max-h-[70vh] max-w-full" style={{ aspectRatio: canvasRatio }}><img src={preview.url} alt="Selected image preview" className="h-full max-h-[70vh] w-full object-contain" />{sliceRects.map((rect, index) => <div key={`${rect.x}-${rect.y}`} className="pointer-events-none absolute border border-coral/80" style={{ left: `${rect.x / (resize.enabled ? resize.width : preview.width) * 100}%`, top: `${rect.y / (resize.enabled ? resize.height : preview.height) * 100}%`, width: `${rect.width / (resize.enabled ? resize.width : preview.width) * 100}%`, height: `${rect.height / (resize.enabled ? resize.height : preview.height) * 100}%` }}><span className="absolute left-1 top-1 grid size-6 place-items-center rounded-md bg-coral text-xs font-bold text-white">{index + 1}</span></div>)}</div>}
+        {!preview ? <button type="button" onClick={() => fileInput.current?.click()} className="m-6 grid max-w-md place-items-center rounded-2xl border border-dashed border-white/25 bg-black/35 px-8 py-14 text-center text-white backdrop-blur-sm"><span className="grid size-14 place-items-center rounded-2xl bg-coral"><ImagePlus /></span><strong className="mt-5 text-lg">Drop an image here</strong><span className="mt-2 text-sm text-white/65">or choose a PNG, JPEG, or WebP · paste also works</span></button> : <div className="relative max-h-[70vh] max-w-full touch-none" style={{ aspectRatio: canvasRatio }}><img src={preview.url} alt="Selected image preview" className="pointer-events-none h-full max-h-[70vh] w-full object-contain" />{sliceRects.map((rect, index) => <div key={`${rect.x}-${rect.y}`} className="pointer-events-none absolute border border-coral/65" style={{ left: `${rect.x / (resize.enabled ? resize.width : preview.width) * 100}%`, top: `${rect.y / (resize.enabled ? resize.height : preview.height) * 100}%`, width: `${rect.width / (resize.enabled ? resize.width : preview.width) * 100}%`, height: `${rect.height / (resize.enabled ? resize.height : preview.height) * 100}%` }}><span className="absolute left-1 top-1 grid size-6 place-items-center rounded-md bg-coral text-xs font-bold text-white">{index + 1}</span></div>)}{verticalCount > 1 && <DividerHandles axis="vertical" values={verticalDividers} onCommit={(verticalDividers) => setSplit({ verticalDividers })} />}{horizontalCount > 1 && <DividerHandles axis="horizontal" values={horizontalDividers} onCommit={(horizontalDividers) => setSplit({ horizontalDividers })} />}</div>}
         <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const next = event.target.files?.[0]; if (next) void acceptFile(next); }} />
       </div>{file && <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted"><span className="font-semibold text-foreground">{file.name}</span><span>{formatBytes(file.size)}</span><span>{preview?.width} × {preview?.height}</span><button className="ml-auto inline-flex items-center gap-1 hover:text-foreground" onClick={() => fileInput.current?.click()}><Upload size={13} /> Replace</button></div>}{error && <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/8 p-3 text-sm text-red-500" role="alert">{error}</div>}</main>
       <aside data-panel className="space-y-5 rounded-2xl border border-line bg-panel p-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto"><section><p className="mb-3 text-xs font-bold uppercase tracking-[.16em] text-muted">2 · Output</p><Field label="Base filename" hint={`Preview: ${baseName || "image"}${startNumber}, ${baseName || "image"}${startNumber + 1}…`}><Input value={baseName} onChange={(event) => setOutput({ baseName: event.target.value })} /></Field><div className="mt-3 grid grid-cols-2 gap-3"><Field label="Start at"><Input type="number" min={0} value={startNumber} onChange={(event) => setOutput({ startNumber: Number(event.target.value) })} /></Field><Field label="Format"><Select value={format} onChange={(event) => setOutput({ format: event.target.value as typeof format })}><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option></Select></Field></div></section>
@@ -88,4 +103,32 @@ export function ImageSplitterWorkspace() {
       </aside>
     </div>
   </div>;
+}
+
+function DividerHandles({ axis, values, onCommit }: { axis: "vertical" | "horizontal"; values: number[]; onCommit: (values: number[]) => void }) {
+  const [draft, setDraft] = useState<number[] | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const current = draft ?? values;
+
+  function positionFromPointer(event: PointerEvent<HTMLButtonElement>, index: number, commit = false) {
+    const bounds = event.currentTarget.parentElement?.getBoundingClientRect(); if (!bounds) return;
+    const raw = axis === "vertical" ? (event.clientX - bounds.left) / bounds.width : (event.clientY - bounds.top) / bounds.height;
+    update(index, raw, commit);
+  }
+  function update(index: number, raw: number, commit: boolean) {
+    const source = [...(draft ?? values)];
+    const minimum = index === 0 ? .03 : source[index - 1] + .03;
+    const maximum = index === source.length - 1 ? .97 : source[index + 1] - .03;
+    source[index] = Math.min(maximum, Math.max(minimum, raw));
+    setDraft(source); if (commit) { onCommit(source); setDraft(null); }
+  }
+  function keyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const decrease = axis === "vertical" ? event.key === "ArrowLeft" : event.key === "ArrowUp";
+    const increase = axis === "vertical" ? event.key === "ArrowRight" : event.key === "ArrowDown";
+    if (!decrease && !increase && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault(); const step = event.shiftKey ? .05 : .01;
+    const next = event.key === "Home" ? .03 : event.key === "End" ? .97 : current[index] + (increase ? step : -step);
+    update(index, next, true);
+  }
+  return <>{current.map((value, index) => <button key={index} type="button" aria-label={`${axis === "vertical" ? "Vertical" : "Horizontal"} divider ${index + 1}`} aria-valuemin={3} aria-valuemax={97} aria-valuenow={Math.round(value * 100)} role="slider" className={`absolute z-10 touch-none focus-visible:outline-none ${axis === "vertical" ? "inset-y-0 w-6 -translate-x-1/2 cursor-col-resize" : "inset-x-0 h-6 -translate-y-1/2 cursor-row-resize"}`} style={axis === "vertical" ? { left: `${value * 100}%` } : { top: `${value * 100}%` }} onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); setActiveIndex(index); setDraft([...values]); positionFromPointer(event, index); }} onPointerMove={(event) => { if (activeIndex === index && event.currentTarget.hasPointerCapture(event.pointerId)) positionFromPointer(event, index); }} onPointerUp={(event) => { if (activeIndex !== index) return; positionFromPointer(event, index, true); setActiveIndex(null); }} onPointerCancel={() => { setDraft(null); setActiveIndex(null); }} onKeyDown={(event) => keyDown(event, index)}><span className={`absolute rounded-full bg-coral shadow-[0_0_0_2px_rgba(255,255,255,.7)] transition-transform hover:scale-110 ${axis === "vertical" ? "inset-y-0 left-1/2 w-0.5 -translate-x-1/2" : "inset-x-0 top-1/2 h-0.5 -translate-y-1/2"}`} /><span className="absolute left-1/2 top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-coral text-[9px] font-bold text-white">{index + 1}</span></button>)}</>;
 }

@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Aperture, Images, Layers3, Maximize2, Menu, Scissors, X } from "lucide-react";
+import { Aperture, Download, Images, Layers3, Maximize2, Menu, Scissors, X } from "lucide-react";
 import { useState } from "react";
 
 const links = [
   { href: "/tools/image-splitter", label: "Image splitter", description: "Split and prepare frames", icon: Scissors },
   { href: "/tools/resize", label: "Resize & presets", description: "Resize for every canvas", icon: Maximize2 },
   { href: "/tools/batch", label: "Batch processor", description: "Process image queues", icon: Layers3 },
+  { href: "/tools/media-downloader", label: "Media downloader", description: "Save public videos & images", icon: Download },
   { href: "/projects", label: "Projects", description: "Scenes and storyboards", icon: Images },
 ];
 

@@ -13,6 +13,7 @@ describe("MobileNavigation", () => {
     expect(screen.getByRole("link", { name: /Image splitter/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /Resize & presets/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Batch processor/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Media downloader/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Projects/ })).toBeVisible();
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { extractDirectMedia } from "@/lib/media/extractors/direct";
+import { extractInstagramMedia } from "@/lib/media/extractors/instagram";
 import { extractPinterestMedia } from "@/lib/media/extractors/pinterest";
 import { extractTelegramMedia } from "@/lib/media/extractors/telegram";
 import { extractTwitterMedia } from "@/lib/media/extractors/twitter";
@@ -71,6 +72,30 @@ describe("media extractors", () => {
     const result = await extractPinterestMedia("https://www.pinterest.com/pin/12345/");
     expect(result.items[0].formats[0].url).toBe("https://i.pinimg.com/originals/ab/cd/ef/sample.jpg");
     expect(result.items[0].formats[0].isHighest).toBe(true);
+  });
+
+  it("extracts Instagram video_versions with metadata", async () => {
+    const efg = Buffer.from(
+      JSON.stringify({ vencode_tag: "xpv_progressive.INSTAGRAM.CLIPS.C3.960.dash_baseline_1_v1", duration_s: 22 }),
+    ).toString("base64");
+    const mockHtml = `<html><head>
+      <meta property="og:title" content="Creator on Instagram: &quot;Demo reel&quot;" />
+      <meta property="og:url" content="https://www.instagram.com/demo_creator/reel/Dd_UntCtS_4/" />
+      <meta property="og:image" content="https://scontent.cdninstagram.com/cover.jpg" />
+    </head><script>{"video_versions":[{"type":101,"url":"https:\\/\\/instagram.example.com\\/reel.mp4?efg=${encodeURIComponent(efg)}"}]}</script></html>`;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(mockHtml, { status: 200, headers: { "content-type": "text/html" } })),
+    );
+
+    const result = await extractInstagramMedia("https://www.instagram.com/p/Dd_UntCtS_4/");
+    expect(result.platform).toBe("instagram");
+    expect(result.author).toBe("@demo_creator");
+    expect(result.durationSeconds).toBe(22);
+    expect(result.items[0].kind).toBe("video");
+    expect(result.items[0].formats[0].isHighest).toBe(true);
+    expect(result.items[0].formats[0].label).toContain("960p");
   });
 
   it("extracts public Telegram channel video embeds", async () => {

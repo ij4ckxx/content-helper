@@ -2,9 +2,15 @@ import { extractMetaContent, fetchWithTimeout } from "@/lib/media/extractors/htt
 import { decodeHtmlEntities, getUrlExtension } from "@/lib/media/url";
 import type { MediaFormatOption, MediaInfoResult } from "@/types/media";
 
+const FACEBOOK_CRAWLER_UA =
+  "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+
 export async function extractFacebookMedia(sourceUrl: string): Promise<MediaInfoResult> {
   const response = await fetchWithTimeout(sourceUrl, {
-    headers: { accept: "text/html,application/xhtml+xml" },
+    headers: {
+      "user-agent": FACEBOOK_CRAWLER_UA,
+      accept: "text/html,application/xhtml+xml",
+    },
   });
 
   if (!response.ok) {

@@ -7,18 +7,26 @@ import {
   Clock,
   Download,
   History,
+  Image as ImageIcon,
   Info,
   Link2,
   Loader2,
+  Music2,
   Search,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Video,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MEDIA_PLATFORMS } from "@/constants/media";
-import { buildDownloadProxyUrl, MediaItemCard } from "@/features/media-downloader/media-item-card";
+import {
+  buildDownloadProxyUrl,
+  MediaItemCard,
+  pickFormatForMode,
+  type DownloadPreferenceMode,
+} from "@/features/media-downloader/media-item-card";
 import { PlatformBadge } from "@/features/media-downloader/platform-badge";
 import { detectMediaPlatform, formatDuration, sanitizeFilename } from "@/lib/media/url";
 import type { MediaInfoResult, MediaPlatform } from "@/types/media";
@@ -37,11 +45,29 @@ export function MediaDownloaderWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MediaInfoResult | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [mode, setMode] = useState<DownloadPreferenceMode>("all");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const detectedPlatform = useMemo(() => {
     if (!urlInput.trim()) return null;
     return detectMediaPlatform(urlInput);
   }, [urlInput]);
+
+  const counts = useMemo(() => {
+    if (!result) return { all: 0, video: 0, audio: 0, image: 0 };
+    return {
+      all: result.items.length,
+      video: result.items.filter((item) => item.formats.some((f) => f.kind === "video")).length,
+      audio: result.items.filter((item) => item.formats.some((f) => f.kind === "audio")).length,
+      image: result.items.filter((item) => item.formats.some((f) => f.kind === "image")).length,
+    };
+  }, [result]);
+
+  const visibleItems = useMemo(() => {
+    if (!result) return [];
+    if (mode === "all") return result.items;
+    return result.items.filter((item) => item.formats.some((format) => format.kind === mode));
+  }, [result, mode]);
 
   async function handleFetch(event?: FormEvent) {
     event?.preventDefault();
@@ -54,6 +80,8 @@ export function MediaDownloaderWorkspace() {
     setLoading(true);
     setError(null);
     setResult(null);
+    setMode("all");
+    setSelectedIds(new Set());
 
     try {
       const response = await fetch("/api/media/info", {
@@ -69,6 +97,7 @@ export function MediaDownloaderWorkspace() {
       }
 
       setResult(payload);
+      setSelectedIds(new Set(payload.items.map((item) => item.id)));
     } catch {
       setError("Network error while reaching the downloader service. Please try again.");
     } finally {
@@ -88,6 +117,23 @@ export function MediaDownloaderWorkspace() {
     }
   }
 
+  function handleToggleSelect(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function handleSelectAllVisible() {
+    setSelectedIds(new Set(visibleItems.map((item) => item.id)));
+  }
+
+  function handleClearSelection() {
+    setSelectedIds(new Set());
+  }
+
   function handleDownloadTriggered(filename: string) {
     if (!result) return;
     setHistory((prev) => [
@@ -102,18 +148,19 @@ export function MediaDownloaderWorkspace() {
     ]);
   }
 
-  function handleDownloadAll() {
+  function handleDownloadSelected() {
     if (!result) return;
-    result.items.forEach((item, index) => {
-      const topFormat = item.formats[0];
-      if (!topFormat) return;
-      const downloadUrl = buildDownloadProxyUrl(topFormat, result.title, index);
+    const targets = visibleItems.filter((item) => selectedIds.has(item.id));
+    targets.forEach((item, index) => {
+      const format = pickFormatForMode(item, mode);
+      if (!format) return;
+      const downloadUrl = buildDownloadProxyUrl(format, result.title, index);
       window.setTimeout(() => {
         const anchor = document.createElement("a");
         anchor.href = downloadUrl;
         anchor.download = sanitizeFilename(
           index > 0 ? `${result.title}-${index + 1}` : result.title,
-          topFormat.ext,
+          format.ext,
         );
         document.body.appendChild(anchor);
         anchor.click();
@@ -122,6 +169,10 @@ export function MediaDownloaderWorkspace() {
       }, index * 350);
     });
   }
+
+  const selectedVisibleCount = visibleItems.filter((item) => selectedIds.has(item.id)).length;
+  const isMulti = (result?.items.length ?? 0) > 1;
+  const showModeBar = counts.video > 0 || counts.audio > 0 || counts.image > 0;
 
   return (
     <main className="mx-auto max-w-[1200px] px-4 py-10 sm:px-6 lg:py-14">
@@ -132,12 +183,11 @@ export function MediaDownloaderWorkspace() {
           High quality by default · Saves directly to your disk
         </div>
         <h1 className="mt-5 text-4xl font-bold tracking-[-0.04em] sm:text-5xl">
-          Download videos &amp; images from <span className="text-coral">one link</span>.
+          Download videos, music &amp; images from <span className="text-coral">one link</span>.
         </h1>
         <p className="mt-4 text-base leading-7 text-muted sm:text-lg">
-          Paste a public link from X/Twitter, Pinterest, YouTube, Instagram, Facebook, Telegram, or
-          a direct file URL. We fetch available formats and stream the highest quality straight to
-          your device.
+          Paste a public link from YouTube (video or playlist), Instagram, Facebook, X/Twitter,
+          Pinterest, Telegram, or a direct file URL.
         </p>
       </section>
 
@@ -157,7 +207,7 @@ export function MediaDownloaderWorkspace() {
                 setUrlInput(event.target.value);
                 if (error) setError(null);
               }}
-              placeholder="https://x.com/... or https://www.pinterest.com/pin/..."
+              placeholder="https://www.youtube.com/playlist?list=... or https://www.instagram.com/..."
               autoComplete="off"
               className="h-14 w-full rounded-2xl border border-line bg-input pl-11 pr-24 text-sm font-medium text-foreground placeholder:text-muted/70 focus:border-coral focus:outline-none sm:text-base"
             />
@@ -203,12 +253,7 @@ export function MediaDownloaderWorkspace() {
               )}
             </div>
 
-            <Button
-              type="submit"
-              variant="primary"
-              className="min-h-11 px-6"
-              disabled={loading}
-            >
+            <Button type="submit" variant="primary" className="min-h-11 px-6" disabled={loading}>
               {loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
@@ -258,13 +303,99 @@ export function MediaDownloaderWorkspace() {
               </h2>
             </div>
 
-            {result.items.length > 1 ? (
-              <Button type="button" variant="secondary" onClick={handleDownloadAll}>
+            {isMulti ? (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={handleDownloadSelected}
+                disabled={selectedVisibleCount === 0}
+              >
                 <Download size={16} />
-                Download all ({result.items.length})
+                Download selected ({selectedVisibleCount})
               </Button>
             ) : null}
           </div>
+
+          {/* Filter / Download Mode Bar */}
+          {showModeBar ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Download mode">
+                <button
+                  type="button"
+                  onClick={() => setMode("all")}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                    mode === "all"
+                      ? "border-coral bg-coral/12 text-coral"
+                      : "border-line bg-background text-muted hover:text-foreground"
+                  }`}
+                >
+                  All ({counts.all})
+                </button>
+                {counts.video > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setMode("video")}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                      mode === "video"
+                        ? "border-coral bg-coral/12 text-coral"
+                        : "border-line bg-background text-muted hover:text-foreground"
+                    }`}
+                  >
+                    <Video size={13} />
+                    Video ({counts.video})
+                  </button>
+                ) : null}
+                {counts.audio > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setMode("audio")}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                      mode === "audio"
+                        ? "border-coral bg-coral/12 text-coral"
+                        : "border-line bg-background text-muted hover:text-foreground"
+                    }`}
+                  >
+                    <Music2 size={13} />
+                    Audio / Music ({counts.audio})
+                  </button>
+                ) : null}
+                {counts.image > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setMode("image")}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                      mode === "image"
+                        ? "border-coral bg-coral/12 text-coral"
+                        : "border-line bg-background text-muted hover:text-foreground"
+                    }`}
+                  >
+                    <ImageIcon size={13} />
+                    Images ({counts.image})
+                  </button>
+                ) : null}
+              </div>
+
+              {isMulti ? (
+                <div className="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllVisible}
+                    className="font-semibold text-coral hover:underline"
+                  >
+                    Select all
+                  </button>
+                  <span className="text-line">|</span>
+                  <button
+                    type="button"
+                    onClick={handleClearSelection}
+                    className="font-medium text-muted hover:text-foreground"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {result.warning ? (
             <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-5 text-amber-800 dark:text-amber-300">
@@ -275,18 +406,20 @@ export function MediaDownloaderWorkspace() {
 
           <div
             className={`mt-6 grid gap-5 ${
-              result.items.length === 1
-                ? "mx-auto max-w-xl"
-                : "sm:grid-cols-2 lg:grid-cols-3"
+              visibleItems.length === 1 ? "mx-auto max-w-xl" : "sm:grid-cols-2 lg:grid-cols-3"
             }`}
           >
-            {result.items.map((item, index) => (
+            {visibleItems.map((item, index) => (
               <MediaItemCard
                 key={item.id}
                 item={item}
                 index={index}
-                total={result.items.length}
+                total={visibleItems.length}
                 title={result.title}
+                mode={mode}
+                selectable={isMulti}
+                selected={selectedIds.has(item.id)}
+                onToggleSelect={handleToggleSelect}
                 onDownloadTriggered={handleDownloadTriggered}
               />
             ))}
@@ -313,7 +446,10 @@ export function MediaDownloaderWorkspace() {
           </div>
           <ul className="mt-3 divide-y divide-line">
             {history.map((entry) => (
-              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+              <li
+                key={entry.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+              >
                 <span className="truncate font-medium">{entry.label}</span>
                 <span className="flex items-center gap-2 text-xs text-muted">
                   <PlatformBadge platform={entry.platform} />
@@ -335,10 +471,7 @@ export function MediaDownloaderWorkspace() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {MEDIA_PLATFORMS.map((platform) => (
-            <div
-              key={platform.id}
-              className="rounded-2xl border border-line bg-panel p-4"
-            >
+            <div key={platform.id} className="rounded-2xl border border-line bg-panel p-4">
               <PlatformBadge platform={platform.id} showSupport />
               <p className="mt-2.5 text-xs leading-5 text-muted">{platform.description}</p>
             </div>

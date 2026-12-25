@@ -133,6 +133,19 @@ export function extractYouTubeVideoId(rawUrl: string): string | null {
   }
 }
 
+export function extractYouTubePlaylistId(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    const listParam = parsed.searchParams.get("list");
+    if (listParam && /^[a-zA-Z0-9_-]{10,64}$/.test(listParam)) {
+      return listParam;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function extractTwitterStatusInfo(
   rawUrl: string,
 ): { username: string; statusId: string } | null {
